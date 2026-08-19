@@ -36,6 +36,7 @@
   .latest-time{ font-size:12px; color:var(--ink-faint); margin:0; }
   .latest-note{ font-family:'Shippori Mincho', serif; font-size:19px; line-height:1.75; color:var(--ink); margin:0; white-space:pre-wrap; word-break:break-word; }
   .latest-note.empty{ color:var(--ink-faint); font-family:'Zen Kaku Gothic New',sans-serif; font-size:14px; }
+  .commit-index{ font-size:10.5px; color:var(--ink-faint); text-align:right; margin:8px 0 0; }
   .section-label{ font-size:12px; letter-spacing:.1em; color:var(--ink-soft); margin:0 0 10px 4px; }
   .history{ max-height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:2px; }
   .entry{ display:flex; gap:12px; align-items:flex-start; padding:14px 4px; border-bottom:1px solid var(--card-border); }
@@ -83,10 +84,10 @@ function fmtAgo(ms){
   return `${Math.floor(hr/24)}日前`;
 }
 function freshness(hrs){
-  if(hrs < 6)  return { bg:'#111111', opacity:1,   label:'元気です' };
-  if(hrs < 24) return { bg:'#3f3f3f', opacity:.95, label:'元気です' };
-  if(hrs < 48) return { bg:'#767676', opacity:.9,  label:'少し前の状況です' };
-  return          { bg:'#b3b3b3', opacity:.85, label:'しばらく更新がありません' };
+  if(hrs < 6)  return { bg:'#111111', opacity:1,   label:'tamkod' };
+  if(hrs < 24) return { bg:'#3f3f3f', opacity:.95, label:'tamkod' };
+  if(hrs < 48) return { bg:'#767676', opacity:.9,  label:'tamkod' };
+  return          { bg:'#b3b3b3', opacity:.85, label:'tamkod' };
 }
 function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
@@ -105,9 +106,18 @@ async function load(){
     return;
   }
 
-  const entries = (commits || []).map(c => ({
-    text: (c.commit && c.commit.message ? c.commit.message : '').trim(),
-    date: new Date(c.commit.author.date)
+  // 表示する本文は checkin.txt の中身そのもの。各コミット時点の内容を
+  // raw.githubusercontent.com から取得する（api.github.com のレート制限を避けるため）。
+  const entries = await Promise.all((commits || []).map(async c => {
+    const sha = c.sha;
+    const message = (c.commit && c.commit.message ? c.commit.message : '').trim();
+    const date = new Date(c.commit.author.date);
+    let text = message; // 取得できなかった場合のフォールバック
+    try{
+      const raw = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${sha}/${CHECKIN_FILE}`);
+      if(raw.ok) text = (await raw.text()).trim();
+    }catch(e){ /* フォールバックのまま */ }
+    return { text, message, date };
   }));
 
   renderLatest(entries);
@@ -120,7 +130,7 @@ function renderLatest(entries){
   if(!entries.length){
     wrap.innerHTML = `
       <div class="latest-head">
-        <div class="stamp" style="background:#b3b3b3;">安</div>
+        <div class="stamp" style="background:#b3b3b3;">T</div>
         <div class="latest-meta">
           <p class="latest-status">まだ記録がありません</p>
           <p class="latest-time">最初のコミットを待っています</p>
@@ -133,13 +143,14 @@ function renderLatest(entries){
   const f = freshness(hrs);
   wrap.innerHTML = `
     <div class="latest-head">
-      <div class="stamp" style="background:${f.bg}; opacity:${f.opacity};">安</div>
+      <div class="stamp" style="background:${f.bg}; opacity:${f.opacity};">T</div>
       <div class="latest-meta">
         <p class="latest-status">${f.label}</p>
         <p class="latest-time">${fmtAgo(now-latest.date)}・${fmtAbs(latest.date)}</p>
       </div>
     </div>
     <p class="latest-note ${latest.text ? '' : 'empty'}">${latest.text ? escapeHtml(latest.text) : '（ひとことはありません）'}</p>
+    ${latest.message ? `<p class="commit-index">${escapeHtml(latest.message)}</p>` : ''}
   `;
 }
 
@@ -153,17 +164,18 @@ function renderHistory(entries){
   const now = new Date();
   list.innerHTML = rest.map(e => `
     <div class="entry">
-      <div class="stamp small" style="background:${freshness((now-e.date)/36e5).bg}; opacity:.8;">安</div>
+      <div class="stamp small" style="background:${freshness((now-e.date)/36e5).bg}; opacity:.8;">T</div>
       <div class="entry-body">
         <p class="entry-time">${fmtAgo(now-e.date)}・${fmtAbs(e.date)}</p>
         <p class="entry-text">${e.text ? escapeHtml(e.text) : '（ひとことはありません）'}</p>
+        ${e.message ? `<p class="commit-index">${escapeHtml(e.message)}</p>` : ''}
       </div>
     </div>
   `).join('');
 }
 
 load();
-setInterval(load, 60000);
+setInterval(load, 180000);
 </script>
 </body>
 </html>
